@@ -1,15 +1,15 @@
 import React from 'react';
 import Link from 'next/link';
-import { 
-  Download, 
-  Smartphone, 
-  Award, 
-  Sparkles, 
-  QrCode, 
-  ShieldCheck, 
-  Camera, 
-  Tv, 
-  CheckCircle2, 
+import {
+  Download,
+  Smartphone,
+  Award,
+  Sparkles,
+  QrCode,
+  ShieldCheck,
+  Camera,
+  Tv,
+  CheckCircle2,
   ChevronRight,
   Flame,
   ExternalLink,
@@ -19,7 +19,7 @@ import {
 import { APP_VERSION } from '@/lib/version';
 
 const PLAY_STORE_URL = `https://play.google.com/store/apps/details?id=${APP_VERSION.package}`;
-const GITHUB_APK_DOWNLOAD_URL = `https://github.com/avegabros/avraffle/releases/download/${APP_VERSION.tag}/app-release.apk`;
+const GITHUB_APK_DOWNLOAD_URL = `https://github.com/avegabros/avraffle/releases/download/${APP_VERSION.apkTag}/app-release.apk`;
 
 export const metadata = {
   title: `AV-Raffle ${APP_VERSION.tag} | Official Avega Enterprise Event & Raffle System`,
@@ -113,7 +113,7 @@ export default function LandingPage() {
             {/* 5. Direct APK Download */}
             <a
               href={GITHUB_APK_DOWNLOAD_URL}
-              download={`AV-Raffle-${APP_VERSION.tag}.apk`}
+              download={`AV-Raffle-${APP_VERSION.apkTag}.apk`}
               className="px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-black text-slate-950 bg-gradient-to-r from-amber-400 to-yellow-400 hover:brightness-110 shadow-md shadow-amber-500/20 transition flex items-center gap-1.5"
               title="Download APK Directly"
               aria-label="Download APK"
@@ -140,7 +140,7 @@ export default function LandingPage() {
 
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-slate-900/90 border border-amber-500/30 text-amber-400 text-xs font-bold tracking-wide mb-6 shadow-xl">
           <Flame className="w-4 h-4 text-amber-400 animate-pulse" />
-          <span>Official Android Companion for Avega Year-End Raffle ({APP_VERSION.tag})</span>
+          <span>Official Android Companion for Avega Year-End Raffle ({APP_VERSION.apkTag})</span>
         </div>
 
         <h1 className="text-5xl sm:text-6xl md:text-7xl font-black text-white tracking-tight max-w-4xl leading-[1.1]">
@@ -164,7 +164,7 @@ export default function LandingPage() {
             className="group px-7 py-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 font-black text-base shadow-2xl shadow-emerald-500/20 hover:shadow-emerald-500/40 hover:scale-105 active:scale-95 transition-all flex items-center gap-3"
           >
             <svg className="w-5 h-5 fill-slate-950" viewBox="0 0 24 24">
-              <path d="M3.609 1.814L13.792 12 3.61 22.186a2.38 2.38 0 0 1-.61-.758V2.572c.18-.3.39-.56.61-.758zm11.233 11.234l2.457 2.457-11.45 6.467 8.993-8.924zm0-2.096L5.85 2.029l11.45 6.467-2.458 2.456zm3.568 2.05l2.748-1.55a1.77 1.77 0 0 0 0-3.084l-2.748-1.55-2.029 2.092 2.029 2.092z"/>
+              <path d="M3.609 1.814L13.792 12 3.61 22.186a2.38 2.38 0 0 1-.61-.758V2.572c.18-.3.39-.56.61-.758zm11.233 11.234l2.457 2.457-11.45 6.467 8.993-8.924zm0-2.096L5.85 2.029l11.45 6.467-2.458 2.456zm3.568 2.05l2.748-1.55a1.77 1.77 0 0 0 0-3.084l-2.748-1.55-2.029 2.092 2.029 2.092z" />
             </svg>
             <div className="text-left">
               <div className="text-[10px] uppercase font-bold tracking-wider leading-none text-slate-900">Get it on</div>
@@ -176,19 +176,19 @@ export default function LandingPage() {
           {/* Button 2: Direct APK Download */}
           <a
             href={GITHUB_APK_DOWNLOAD_URL}
-            download={`AV-Raffle-${APP_VERSION.tag}.apk`}
+            download={`AV-Raffle-${APP_VERSION.apkTag}.apk`}
             className="group px-7 py-4 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-white/15 text-white font-black text-base shadow-2xl hover:scale-105 active:scale-95 transition-all flex items-center gap-3"
           >
             <Download className="w-5 h-5 text-amber-400 group-hover:translate-y-0.5 transition-transform" />
             <div className="text-left">
               <div className="text-[10px] uppercase font-bold tracking-wider leading-none text-slate-400">Direct Install</div>
-              <div className="text-sm font-black leading-tight">Download APK ({APP_VERSION.tag})</div>
+              <div className="text-sm font-black leading-tight">Download APK ({APP_VERSION.apkTag})</div>
             </div>
           </a>
         </div>
 
         <p className="mt-5 text-xs font-mono text-slate-500">
-          Package ID: <code className="text-slate-400">{APP_VERSION.package}</code> • Version: <code className="text-amber-400">{APP_VERSION.full}</code> • Android 8.0+
+          Package ID: <code className="text-slate-400">{APP_VERSION.package}</code> • App: <code className="text-amber-400">{APP_VERSION.apkFull}</code> • Web: <code className="text-emerald-400">{APP_VERSION.tag}</code> • Android 8.0+
         </p>
       </section>
 

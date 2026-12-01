@@ -74,10 +74,12 @@ export async function GET() {
   return NextResponse.json(
     {
       ...globalThis.__raffleWheelSettings,
-      latestAppVersion: APP_VERSION.version,
+      latestAppVersion: APP_VERSION.apkVersion,
       latestBuildNumber: APP_VERSION.buildNumber,
-      latestAppTag: APP_VERSION.tag,
-      apkDownloadUrl: `https://github.com/avegabros/avraffle/releases/download/${APP_VERSION.tag}/app-release.apk`,
+      latestAppTag: APP_VERSION.apkTag,
+      webVersion: APP_VERSION.version,
+      webTag: APP_VERSION.tag,
+      apkDownloadUrl: `https://github.com/avegabros/avraffle/releases/download/${APP_VERSION.apkTag}/app-release.apk`,
       playStoreUrl: `https://play.google.com/store/apps/details?id=${APP_VERSION.package}`,
     },
     { headers: { 'Cache-Control': 'no-store, max-age=0' } }
