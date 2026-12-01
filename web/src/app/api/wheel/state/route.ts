@@ -332,7 +332,6 @@ export async function POST(req: NextRequest) {
       currentState.winner = winnerPayload;
       currentState.timestamp = Date.now();
     } else if (body.action === 'SELECT_PRIZE') {
-      const prevIsGrand = currentState.isGrand;
       currentState.prizeName = body.prizeName;
       currentState.prizeImagePath = body.prizeImagePath !== undefined ? body.prizeImagePath : null;
       currentState.isGrand = body.isGrand ?? false;
@@ -343,13 +342,10 @@ export async function POST(req: NextRequest) {
       if (body.location) currentState.location = body.location;
       if (body.eventYear) currentState.eventYear = body.eventYear;
       if (body.eventCode) currentState.eventCode = body.eventCode;
-      // If switched between regular prize and grand prize, trigger reload guests so wheel roster updates immediately
-      if (prevIsGrand !== currentState.isGrand) {
-        currentState.reloadGuestsCount = (currentState.reloadGuestsCount || 0) + 1;
-      }
+      // Always trigger reload guests when selecting a new prize so wheel roster & spotlight reset cleanly (Issue #14)
+      currentState.reloadGuestsCount = (currentState.reloadGuestsCount || 0) + 1;
       currentState.timestamp = Date.now();
     } else if (body.action === 'RESET_TO_AUTO_QUEUE') {
-      const prevIsGrand = currentState.isGrand;
       const activeLoc = body.location || currentState.location || 'TAYUD';
       const activeYr = body.eventYear || currentState.eventYear || 2026;
       const activeCode = body.eventCode || currentState.eventCode;
@@ -361,9 +357,7 @@ export async function POST(req: NextRequest) {
       currentState.allPrizesClaimed = next.allPrizesClaimed;
       currentState.winner = null; // Clear previous winner
       currentState.status = 'IDLE';
-      if (prevIsGrand !== currentState.isGrand) {
-        currentState.reloadGuestsCount = (currentState.reloadGuestsCount || 0) + 1;
-      }
+      currentState.reloadGuestsCount = (currentState.reloadGuestsCount || 0) + 1;
       currentState.timestamp = Date.now();
     } else if (body.action === 'SET_LOCATION') {
       if (body.location) currentState.location = body.location;

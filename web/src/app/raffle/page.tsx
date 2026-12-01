@@ -82,6 +82,10 @@ function RaffleViewContent() {
       if (reqSeq !== wheelFetchSeqRef.current) return;
       if (Array.isArray(data.segments)) {
         setSegments(data.segments);
+        // Defensive guard (Issue #14): never keep a removed attendee displayed under the wheel
+        setPointingAttendee((prev) =>
+          prev && data.segments.some((s: WheelSegment) => s.id === prev.id) ? prev : null
+        );
 
         // Detect mode change transition (e.g. Regular to Grand Prize or vice versa)
         if (prevIsGrandRef.current !== null && prevIsGrandRef.current !== grandFlag) {
@@ -222,28 +226,29 @@ function RaffleViewContent() {
               setAllPrizesClaimed(true);
             }
 
-            // Sync current prize
+            // Sync current prize (clean comparison outside updater so React 19 never drops side-effects)
             if (state.prizeName) {
-              setSelectedPrize((prev) => {
-                if (
-                  prev.name !== state.prizeName ||
-                  prev.id !== state.grandPrizeId ||
-                  prev.imagePath !== state.prizeImagePath
-                ) {
-                  // Issue #14: Reset spotlight banner and previous winner when selecting a new prize
-                  setLockedSpotlightName(null);
-                  setCurrentWinner(null);
-                  setPointingAttendee(null);
-                  setIsModalOpen(false);
-                  return {
-                    id: state.grandPrizeId,
-                    name: state.prizeName,
-                    isGrand: state.isGrand ?? false,
-                    imagePath: state.prizeImagePath || null,
-                  };
-                }
-                return prev;
-              });
+              const prev = selectedPrizeRef.current;
+              const nextIsGrand = Boolean(state.isGrand);
+              const nextImage = state.prizeImagePath || null;
+              if (
+                prev.name !== state.prizeName ||
+                prev.id !== state.grandPrizeId ||
+                prev.isGrand !== nextIsGrand ||
+                prev.imagePath !== nextImage
+              ) {
+                // Issue #14: Reset spotlight banner and previous winner when selecting a new prize
+                setLockedSpotlightName(null);
+                setCurrentWinner(null);
+                setPointingAttendee(null);
+                setIsModalOpen(false);
+                setSelectedPrize({
+                  id: state.grandPrizeId,
+                  name: state.prizeName,
+                  isGrand: nextIsGrand,
+                  imagePath: nextImage,
+                });
+              }
             }
 
             // Sync live spin trigger whenever remote spins and trigger count increments
