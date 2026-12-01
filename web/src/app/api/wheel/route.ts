@@ -1,12 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
+import {
+  ensureWheelSettingsLoaded,
+  buildScopeWhere,
+  buildRegularEligibleWhere,
+  buildGrandEligibleWhere,
+} from '@/lib/wheel-scope';
 
 export async function GET(req: NextRequest) {
   try {
+    const settings = await ensureWheelSettingsLoaded();
     const { searchParams } = new URL(req.url);
-    const systemLocation = globalThis.__raffleWheelSettings?.activeLocation || 'TAYUD';
-    const systemYear = globalThis.__raffleWheelSettings?.activeYear || 2026;
-    const systemEventCode = globalThis.__raffleWheelSettings?.activeEventCode;
+    const systemYear = settings.activeYear || 2026;
+    const systemEventCode = settings.activeEventCode;
 
     const queryLocation = searchParams.get('location');
     const location = (queryLocation && queryLocation !== 'ALL') ? queryLocation : undefined;
@@ -22,60 +28,16 @@ export async function GET(req: NextRequest) {
       ? isGrandParam === 'true'
       : Boolean(globalThis.__raffleStageState?.isGrand);
 
-    const guestWhere: Record<string, unknown> = {};
-
-    if (isGrandDraw) {
-      // GRAND PRIZE ELIGIBILITY (Issue #10):
-      // All checked-in / registered participants return to the wheel,
-      // including past regular prize winners! Only excluded if they already won a Grand Prize.
-      guestWhere.isRegistered = true;
-      guestWhere.NOT = { grandPrizeWon: { is: { isGrandPrize: true } } };
-    } else {
-      // REGULAR PRIZE ELIGIBILITY:
-      // Must be in wheel and not have won yet
-      guestWhere.inWheel = true;
-      guestWhere.isWinner = false;
-    }
-
-    if (eventCode) {
-      guestWhere.OR = [
-        { eventCode },
-        { eventCode: null, eventYear },
-      ];
-    } else {
-      guestWhere.eventYear = eventYear;
-    }
-
-    if (location) {
-      const locCondition = [{ location }, { location: 'ALL' }];
-      if (guestWhere.OR) {
-        guestWhere.AND = [{ OR: locCondition }];
-      } else {
-        guestWhere.OR = locCondition;
-      }
-    }
+    const scopeWhere = buildScopeWhere({ location, eventYear, eventCode });
+    const guestWhere = isGrandDraw
+      ? buildGrandEligibleWhere(scopeWhere)
+      : buildRegularEligibleWhere(scopeWhere);
 
     const prizeWhere: Record<string, unknown> = {
+      ...buildScopeWhere({ location, eventYear, eventCode }),
       isWon: false,
       quantity: { gt: 0 },
     };
-    if (eventCode) {
-      prizeWhere.OR = [
-        { eventCode },
-        { eventCode: null, eventYear },
-      ];
-    } else {
-      prizeWhere.eventYear = eventYear;
-    }
-
-    if (location) {
-      const locCondition = [{ location }, { location: 'ALL' }];
-      if (prizeWhere.OR) {
-        prizeWhere.AND = [{ OR: locCondition }];
-      } else {
-        prizeWhere.OR = locCondition;
-      }
-    }
 
     const guests = await prisma.guest.findMany({
       where: guestWhere,

@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
+import {
+  ensureWheelSettingsLoaded,
+  buildScopeWhere,
+  buildRegularEligibleWhere,
+  buildGrandEligibleWhere,
+} from '@/lib/wheel-scope';
 
 // In-memory stage state
 declare global {
@@ -246,37 +252,17 @@ export async function POST(req: NextRequest) {
       let resolvedWinnerId = body.targetWinnerId ?? null;
       if (!resolvedWinnerId) {
         try {
-          const spinLoc = body.location || currentState.location || globalThis.__raffleWheelSettings?.activeLocation || 'TAYUD';
-          const spinYear = body.eventYear || currentState.eventYear || globalThis.__raffleWheelSettings?.activeYear || 2026;
-          const spinCode = body.eventCode || currentState.eventCode || globalThis.__raffleWheelSettings?.activeEventCode;
+          const settings = await ensureWheelSettingsLoaded();
+          const spinLoc = body.location || currentState.location || settings.activeLocation || 'TAYUD';
+          const spinYear = body.eventYear || currentState.eventYear || settings.activeYear || 2026;
+          const spinCode = body.eventCode || currentState.eventCode || settings.activeEventCode;
 
           const isGrandDraw = Boolean(body.isGrand ?? currentState.isGrand);
 
-          const gWhere: any = {};
-          if (isGrandDraw) {
-            // GRAND PRIZE ELIGIBILITY (Issue #10):
-            // All checked-in / registered participants return to the wheel,
-            // including past regular prize winners! Only excluded if they already won a Grand Prize.
-            gWhere.isRegistered = true;
-            gWhere.NOT = { grandPrizeWon: { is: { isGrandPrize: true } } };
-          } else {
-            // REGULAR PRIZE ELIGIBILITY:
-            gWhere.inWheel = true;
-            gWhere.isWinner = false;
-          }
-          if (spinCode) {
-            gWhere.OR = [
-              { eventCode: spinCode },
-              { eventCode: null, eventYear: spinYear },
-            ];
-          } else {
-            gWhere.eventYear = spinYear;
-          }
-          if (spinLoc && spinLoc !== 'ALL') {
-            const lCond = [{ location: spinLoc }, { location: 'ALL' }];
-            if (gWhere.OR) gWhere.AND = [{ OR: lCond }];
-            else gWhere.OR = lCond;
-          }
+          const scopeWhere = buildScopeWhere({ location: spinLoc, eventYear: spinYear, eventCode: spinCode });
+          const gWhere = isGrandDraw
+            ? buildGrandEligibleWhere(scopeWhere)
+            : buildRegularEligibleWhere(scopeWhere);
 
           const eligibleGuests = await prisma.guest.findMany({
             where: gWhere,

@@ -8,6 +8,9 @@ interface AdminStats {
   totalGuests: number;
   checkedInGuests: number;
   activeWheelCount: number;
+  regularEligibleCount: number;
+  grandEligibleCount: number;
+  grandWinnersCount: number;
   totalPrizes: number;
   grandPrizes: number;
   wonPrizes: number;
@@ -198,16 +201,18 @@ export default function AdminDashboardPage() {
         </div>
 
         {/* Stats Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
           <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-6 shadow-xl">
             <div className="text-slate-400 text-xs font-bold uppercase tracking-wider">Total Employees</div>
             <div className="text-4xl font-black text-white mt-2">
               {loading ? '...' : stats?.totalGuests}
             </div>
-            <div className="text-xs text-emerald-400 mt-2 font-medium">178 imported from master list</div>
+            <div className="text-xs text-slate-400 mt-2 font-medium">
+              Master list in active scope
+            </div>
           </div>
 
-          <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-6 shadow-xl">
+          <div className="bg-slate-900/80 border border-emerald-500/20 rounded-2xl p-6 shadow-xl">
             <div className="text-slate-400 text-xs font-bold uppercase tracking-wider">Checked In (Registered)</div>
             <div className="text-4xl font-black text-emerald-400 mt-2">
               {loading ? '...' : stats?.checkedInGuests}
@@ -215,12 +220,28 @@ export default function AdminDashboardPage() {
             <div className="text-xs text-slate-400 mt-2">Active attendance count</div>
           </div>
 
-          <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-6 shadow-xl">
-            <div className="text-slate-400 text-xs font-bold uppercase tracking-wider">Active in Wheel</div>
-            <div className="text-4xl font-black text-amber-400 mt-2">
-              {loading ? '...' : stats?.activeWheelCount}
+          <div className="bg-slate-900/80 border border-sky-500/25 rounded-2xl p-6 shadow-xl">
+            <div className="text-sky-300 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
+              <span>🎁</span> Regular Prize Eligible
             </div>
-            <div className="text-xs text-slate-400 mt-2">Eligible participants ready to spin</div>
+            <div className="text-4xl font-black text-sky-400 mt-2">
+              {loading ? '...' : (stats?.regularEligibleCount ?? stats?.activeWheelCount)}
+            </div>
+            <div className="text-xs text-slate-400 mt-2">In wheel &amp; have not won yet</div>
+          </div>
+
+          <div className="bg-slate-900/80 border border-amber-500/35 rounded-2xl p-6 shadow-xl shadow-amber-500/5">
+            <div className="text-amber-300 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
+              <span>🌟</span> Grand Prize Eligible
+            </div>
+            <div className="text-4xl font-black text-amber-400 mt-2">
+              {loading ? '...' : stats?.grandEligibleCount}
+            </div>
+            <div className="text-xs text-slate-400 mt-2">
+              {stats?.grandWinnersCount
+                ? `All checked-in (excl. ${stats.grandWinnersCount} Grand winner${stats.grandWinnersCount > 1 ? 's' : ''})`
+                : 'All checked-in participants'}
+            </div>
           </div>
 
           <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-6 shadow-xl">

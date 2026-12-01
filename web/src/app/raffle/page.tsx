@@ -115,17 +115,19 @@ function RaffleViewContent() {
       }
       if (data.regularPrizes?.length > 0 || data.grandPrizes?.length > 0) {
         const firstPrize = data.regularPrizes?.[0] || data.grandPrizes?.[0];
-        setSelectedPrize((prev) => {
-          if (!prev.id && (prev.name === 'Loading Live Prize...' || prev.name === 'General Raffle Prize')) {
-            return {
-              id: firstPrize.id,
-              name: firstPrize.name,
-              isGrand: firstPrize.isGrandPrize,
-              imagePath: firstPrize.imagePath || null,
-            };
+        const prev = selectedPrizeRef.current;
+        if (!prev.id && (prev.name === 'Loading Live Prize...' || prev.name === 'General Raffle Prize')) {
+          setSelectedPrize({
+            id: firstPrize.id,
+            name: firstPrize.name,
+            isGrand: firstPrize.isGrandPrize,
+            imagePath: firstPrize.imagePath || null,
+          });
+          if (Boolean(firstPrize.isGrandPrize) !== grandFlag) {
+            loadWheelData(targetLoc, targetYr, Boolean(firstPrize.isGrandPrize));
+            return;
           }
-          return prev;
-        });
+        }
       }
     } catch (err) {
       console.error('Failed to load wheel data:', err);

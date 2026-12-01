@@ -22,6 +22,7 @@ interface StageControlsProps {
   onOpenPrizeSelector?: () => void;
   currentPrizeName?: string;
   participantCount?: number;
+  isGrandPrize?: boolean;
 }
 
 export const StageControls: React.FC<StageControlsProps> = ({
@@ -42,6 +43,7 @@ export const StageControls: React.FC<StageControlsProps> = ({
   onOpenPrizeSelector,
   currentPrizeName,
   participantCount,
+  isGrandPrize = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -161,8 +163,10 @@ export const StageControls: React.FC<StageControlsProps> = ({
                 <option value="MAKATI">📍 Makati (HQ Office)</option>
               </select>
               <div className="flex items-center justify-between text-[11px] pt-1">
-                <span className="text-slate-400">Eligible Participants:</span>
-                <span className="font-black text-emerald-400 font-mono">
+                <span className="text-slate-400">
+                  Eligible ({isGrandPrize ? 'Grand Prize' : 'Regular'}):
+                </span>
+                <span className={`font-black font-mono ${isGrandPrize ? 'text-amber-400' : 'text-emerald-400'}`}>
                   {participantCount !== undefined ? participantCount : '—'}
                 </span>
               </div>

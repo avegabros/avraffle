@@ -165,17 +165,20 @@ export default function StagePage() {
       // If no prize currently selected or still in initial state, sync with first prize from database
       if (data.regularPrizes?.length > 0 || data.grandPrizes?.length > 0) {
         const firstPrize = data.regularPrizes?.[0] || data.grandPrizes?.[0];
-        setSelectedPrize((prev) => {
-          if (!prev.id && (prev.name === 'Loading Prize...' || prev.name === 'General Raffle Prize')) {
-            return {
-              id: firstPrize.id,
-              name: firstPrize.name,
-              isGrand: firstPrize.isGrandPrize,
-              imagePath: firstPrize.imagePath || null,
-            };
+        const prev = selectedPrizeRef.current;
+        if (!prev.id && (prev.name === 'Loading Prize...' || prev.name === 'General Raffle Prize')) {
+          setSelectedPrize({
+            id: firstPrize.id,
+            name: firstPrize.name,
+            isGrand: firstPrize.isGrandPrize,
+            imagePath: firstPrize.imagePath || null,
+          });
+          // If the auto-selected first prize is Grand Prize while we loaded Regular segments, immediately reload Grand segments!
+          if (Boolean(firstPrize.isGrandPrize) !== grandFlag) {
+            loadWheelData(targetLoc, targetYr, Boolean(firstPrize.isGrandPrize));
+            return;
           }
-          return prev;
-        });
+        }
       }
     } catch (err) {
       console.error('Failed to load wheel data:', err);
@@ -665,6 +668,7 @@ export default function StagePage() {
         onOpenPrizeSelector={() => setIsPrizeSelectorOpen(true)}
         currentPrizeName={selectedPrize.name}
         participantCount={segments.length}
+        isGrandPrize={selectedPrize.isGrand}
       />
 
       {/* Stage Header Banner (Hidden by default) */}
