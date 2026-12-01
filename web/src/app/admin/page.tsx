@@ -40,7 +40,7 @@ export default function AdminDashboardPage() {
 
   const fetchStats = (loc = settings.activeLocation, yr = settings.activeYear, isInitial = false) => {
     if (isInitial) setLoading(true);
-    fetch(`/api/admin/stats?location=${loc}&year=${yr}`)
+    fetch(`/api/admin/stats?location=${loc}&year=${yr}`, { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         if (data.stats) setStats(data.stats);
@@ -59,7 +59,7 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     // Fetch initial wheel settings and stats
-    fetch('/api/settings')
+    fetch('/api/settings', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         if (data) {
@@ -83,13 +83,28 @@ export default function AdminDashboardPage() {
 
     // Real-time synchronization polling for stats and wheel state updates
     let lastSeenReloadGuests = -1;
+    let lastSeenSettingsUpdate = 0;
     const interval = setInterval(async () => {
       try {
-        const { loc, yr } = activeScopeRef.current;
-        const res = await fetch('/api/wheel/state');
+        let { loc, yr } = activeScopeRef.current;
+        const res = await fetch('/api/wheel/state', { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           const state = data?.state;
+          const cfg = data?.settings;
+          if (cfg && cfg.updatedAt && cfg.updatedAt > lastSeenSettingsUpdate) {
+            lastSeenSettingsUpdate = cfg.updatedAt;
+            if (cfg.activeLocation && (cfg.activeLocation !== loc || (cfg.activeYear || 2026) !== yr)) {
+              loc = cfg.activeLocation;
+              yr = cfg.activeYear || 2026;
+              activeScopeRef.current = { loc, yr };
+              setSettings((prev) => ({
+                ...prev,
+                activeLocation: loc as 'ALL' | 'TAYUD' | 'MAKATI',
+                activeYear: yr,
+              }));
+            }
+          }
           if (state) {
             if (lastSeenReloadGuests === -1) {
               lastSeenReloadGuests = state.reloadGuestsCount ?? 0;

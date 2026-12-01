@@ -124,13 +124,16 @@ export async function GET(req: NextRequest) {
 
     const totalPrizesCount = availableGrandPrizes.length + availableRegularPrizes.length;
 
-    return NextResponse.json({
-      segments,
-      grandPrizes: availableGrandPrizes,
-      regularPrizes: availableRegularPrizes,
-      isGrandDraw,
-      allPrizesClaimed: totalPrizesCount === 0,
-    });
+    return NextResponse.json(
+      {
+        segments,
+        grandPrizes: availableGrandPrizes,
+        regularPrizes: availableRegularPrizes,
+        isGrandDraw,
+        allPrizesClaimed: totalPrizesCount === 0,
+      },
+      { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+    );
   } catch (error) {
     console.error('Failed to fetch wheel guests:', error);
     return NextResponse.json({ error: 'Failed to load wheel data' }, { status: 500 });

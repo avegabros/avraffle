@@ -21,6 +21,7 @@ interface StageControlsProps {
   onToggleManualSpin?: (val: boolean) => void;
   onOpenPrizeSelector?: () => void;
   currentPrizeName?: string;
+  participantCount?: number;
 }
 
 export const StageControls: React.FC<StageControlsProps> = ({
@@ -40,6 +41,7 @@ export const StageControls: React.FC<StageControlsProps> = ({
   onToggleManualSpin,
   onOpenPrizeSelector,
   currentPrizeName,
+  participantCount,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -158,6 +160,12 @@ export const StageControls: React.FC<StageControlsProps> = ({
                 <option value="TAYUD">📍 Tayud (Cebu Office & Yard)</option>
                 <option value="MAKATI">📍 Makati (HQ Office)</option>
               </select>
+              <div className="flex items-center justify-between text-[11px] pt-1">
+                <span className="text-slate-400">Eligible Participants:</span>
+                <span className="font-black text-emerald-400 font-mono">
+                  {participantCount !== undefined ? participantCount : '—'}
+                </span>
+              </div>
               <p className="text-[10px] text-slate-400 leading-tight">
                 Instantly switches eligible attendees and prizes for this stage.
               </p>

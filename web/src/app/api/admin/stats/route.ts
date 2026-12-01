@@ -66,17 +66,20 @@ export async function GET(req: Request) {
         prisma.user.count(),
       ]);
 
-    return NextResponse.json({
-      stats: {
-        totalGuests,
-        checkedInGuests,
-        activeWheelCount,
-        totalPrizes,
-        grandPrizes,
-        wonPrizes,
-        adminCount,
+    return NextResponse.json(
+      {
+        stats: {
+          totalGuests,
+          checkedInGuests,
+          activeWheelCount,
+          totalPrizes,
+          grandPrizes,
+          wonPrizes,
+          adminCount,
+        },
       },
-    });
+      { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+    );
   } catch (error) {
     console.error(error);
     return NextResponse.json({ error: 'Failed to fetch admin stats' }, { status: 500 });

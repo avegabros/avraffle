@@ -77,14 +77,20 @@ export default function StagePage() {
     isGrand: false,
     imagePath: null,
   });
+  const selectedPrizeRef = useRef(selectedPrize);
+  selectedPrizeRef.current = selectedPrize;
 
   const [activeLocation, setActiveLocation] = useState<string>('ALL');
+  const activeLocationRef = useRef<string>('ALL');
   const [activeYear, setActiveYear] = useState<number>(2026);
+  const activeYearRef = useRef<number>(2026);
   const [activeEventName, setActiveEventName] = useState<string>('Unified Event');
+  const lastSeenSettingsUpdateRef = useRef<number>(0);
+  const wheelFetchSeqRef = useRef<number>(0);
 
   const loadSettingsAndWheel = async () => {
     try {
-      const res = await fetch('/api/settings');
+      const res = await fetch('/api/settings', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         const loc = data.activeLocation || 'ALL';
@@ -94,6 +100,9 @@ export default function StagePage() {
         if (data.power) setPower(data.power);
         if (data.fontSize) setFontSize(data.fontSize);
         if (data.wheelSize) setWheelSize(data.wheelSize);
+        if (data.updatedAt) lastSeenSettingsUpdateRef.current = data.updatedAt;
+        activeLocationRef.current = loc;
+        activeYearRef.current = yr;
         setActiveLocation(loc);
         setActiveYear(yr);
         setActiveEventName(evName);
@@ -106,12 +115,20 @@ export default function StagePage() {
     loadWheelData();
   };
 
-  const loadWheelData = async (loc = activeLocation, yr = activeYear, isGrand?: boolean) => {
+  const loadWheelData = async (loc?: string, yr?: number, isGrand?: boolean) => {
+    const reqSeq = ++wheelFetchSeqRef.current;
     try {
-      const grandFlag = isGrand !== undefined ? isGrand : selectedPrize.isGrand;
-      const res = await fetch(`/api/wheel?location=${encodeURIComponent(loc)}&year=${encodeURIComponent(yr)}&isGrand=${grandFlag}`);
+      const targetLoc = loc ?? activeLocationRef.current;
+      const targetYr = yr ?? activeYearRef.current;
+      const grandFlag = isGrand !== undefined ? isGrand : selectedPrizeRef.current.isGrand;
+      const res = await fetch(
+        `/api/wheel?location=${encodeURIComponent(targetLoc)}&year=${encodeURIComponent(targetYr)}&isGrand=${grandFlag}`,
+        { cache: 'no-store' }
+      );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      // Discard out-of-order responses from earlier location/scope requests
+      if (reqSeq !== wheelFetchSeqRef.current) return;
       if (Array.isArray(data.segments)) {
         setSegments(data.segments);
 
@@ -165,54 +182,45 @@ export default function StagePage() {
 
   useEffect(() => {
     let isMounted = true;
-    let currentLoc = activeLocation;
-    let currentYr = activeYear;
 
-    // 1. Initial fetch of settings & attendees
-    fetch('/api/settings')
-      .then((res) => {
-        if (!res.ok) throw new Error('settings failed');
-        return res.json();
-      })
-      .then((data) => {
-        if (!isMounted) return;
-        const loc = data.activeLocation || 'ALL';
-        const yr = data.activeYear || 2026;
-        const evName = data.activeEventName || 'Unified Event';
-        currentLoc = loc;
-        currentYr = yr;
-        if (data.duration) setDuration(data.duration);
-        if (data.power) setPower(data.power);
-        if (data.fontSize) setFontSize(data.fontSize);
-        if (data.wheelSize) setWheelSize(data.wheelSize);
-        setActiveLocation(loc);
-        setActiveYear(yr);
-        setActiveEventName(evName);
-        loadWheelData(loc, yr);
-      })
-      .catch((err) => {
-        console.warn('Settings load fallback:', err);
-        if (isMounted) loadWheelData(currentLoc, currentYr);
-      });
+    // 1. Initial fetch of settings & stage state before loading attendees
+    Promise.all([
+      fetch('/api/settings', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('/api/wheel/state', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([settingsData, stateData]) => {
+      if (!isMounted) return;
+      const loc = settingsData?.activeLocation || stateData?.state?.location || 'ALL';
+      const yr = settingsData?.activeYear || stateData?.state?.eventYear || 2026;
+      const evName = settingsData?.activeEventName || 'Unified Event';
+      if (settingsData?.duration) setDuration(settingsData.duration);
+      if (settingsData?.power) setPower(settingsData.power);
+      if (settingsData?.fontSize) setFontSize(settingsData.fontSize);
+      if (settingsData?.wheelSize) setWheelSize(settingsData.wheelSize);
+      if (settingsData?.updatedAt) lastSeenSettingsUpdateRef.current = settingsData.updatedAt;
 
-    // 2. Fetch initial prize from /api/wheel/state
-    fetch('/api/wheel/state')
-      .then((res) => res.json())
-      .then((data) => {
-        if (!isMounted) return;
-        if (data?.state?.prizeName) {
-          setSelectedPrize({
-            id: data.state.grandPrizeId,
-            name: data.state.prizeName,
-            isGrand: data.state.isGrand ?? false,
-            imagePath: data.state.prizeImagePath || null,
-          });
-        }
-      })
-      .catch(console.error);
+      activeLocationRef.current = loc;
+      activeYearRef.current = yr;
+      setActiveLocation(loc);
+      setActiveYear(yr);
+      setActiveEventName(evName);
 
-    // 3. Poll for remote spin triggers & live settings updates (500ms for master stage)
-    let lastSeenSettingsUpdate = 0;
+      let initialIsGrand = false;
+      if (stateData?.state?.prizeName) {
+        initialIsGrand = Boolean(stateData.state.isGrand);
+        setSelectedPrize({
+          id: stateData.state.grandPrizeId,
+          name: stateData.state.prizeName,
+          isGrand: initialIsGrand,
+          imagePath: stateData.state.prizeImagePath || null,
+        });
+      }
+      if (stateData?.state?.reloadGuestsCount !== undefined) {
+        lastSeenReloadGuestsRef.current = stateData.state.reloadGuestsCount;
+      }
+      loadWheelData(loc, yr, initialIsGrand);
+    });
+
+    // 2. Poll for remote spin triggers & live settings updates (500ms for master stage)
     let heartbeatTick = 0;
 
     const pollInterval = 500;
@@ -225,8 +233,8 @@ export default function StagePage() {
 
         const currentSessionId = sessionIdRef.current;
         const [stateRes, settingsRes] = await Promise.all([
-          fetch(`/api/wheel/state?sessionId=${encodeURIComponent(currentSessionId)}`),
-          fetch('/api/settings'),
+          fetch(`/api/wheel/state?sessionId=${encodeURIComponent(currentSessionId)}`, { cache: 'no-store' }),
+          fetch('/api/settings', { cache: 'no-store' }),
           sendHeartbeat && currentSessionId
             ? fetch('/api/wheel/state', {
                 method: 'POST',
@@ -240,6 +248,32 @@ export default function StagePage() {
 
         if (!isMounted) return;
 
+        // Process settings FIRST so activeLocationRef / activeYearRef are always up to date
+        // before any reloadGuestsCount fetch runs!
+        let locationOrYearChanged = false;
+        if (settingsRes.ok) {
+          const cfg = await settingsRes.json();
+          if (cfg.updatedAt && cfg.updatedAt > lastSeenSettingsUpdateRef.current) {
+            lastSeenSettingsUpdateRef.current = cfg.updatedAt;
+            if (cfg.duration) setDuration(cfg.duration);
+            if (cfg.power) setPower(cfg.power);
+            if (cfg.fontSize) setFontSize(cfg.fontSize);
+            if (cfg.wheelSize) setWheelSize(cfg.wheelSize);
+
+            if (
+              cfg.activeLocation &&
+              (cfg.activeLocation !== activeLocationRef.current || (cfg.activeYear || 2026) !== activeYearRef.current)
+            ) {
+              activeLocationRef.current = cfg.activeLocation;
+              activeYearRef.current = cfg.activeYear || 2026;
+              setActiveLocation(activeLocationRef.current);
+              setActiveYear(activeYearRef.current);
+              locationOrYearChanged = true;
+            }
+          }
+        }
+
+        let reloadedFromState = false;
         if (stateRes.ok) {
           const data = await stateRes.json();
           const state = data.state;
@@ -252,16 +286,20 @@ export default function StagePage() {
               lastSeenTriggerRef.current = state.spinTriggerCount ?? 0;
             }
 
-            // Reload wheel attendees when remote confirms a winner or prize type switches
+            // Reload wheel attendees when remote confirms a winner, location changes, or prize type switches
             if (state.reloadGuestsCount && state.reloadGuestsCount > lastSeenReloadGuestsRef.current) {
               lastSeenReloadGuestsRef.current = state.reloadGuestsCount;
+              reloadedFromState = true;
               // Only clear active spotlight/winner when there is no active announced winner
               if (!state.winner && !isSpinningRef.current && Date.now() > ignoreNullWinnerUntilRef.current) {
                 setLockedSpotlightName(null);
                 setCurrentWinner(null);
                 setPointingAttendee(null);
               }
-              loadWheelData(currentLoc, currentYr, state.isGrand);
+              loadWheelData(activeLocationRef.current, activeYearRef.current, state.isGrand);
+            } else if (locationOrYearChanged) {
+              loadWheelData(activeLocationRef.current, activeYearRef.current, state.isGrand);
+              reloadedFromState = true;
             }
 
             // Sync allPrizesClaimed from state
@@ -346,25 +384,8 @@ export default function StagePage() {
           }
         }
 
-        // Live real-time settings sync from /admin or Android app
-        if (settingsRes.ok) {
-          const cfg = await settingsRes.json();
-          if (cfg.updatedAt && cfg.updatedAt > lastSeenSettingsUpdate) {
-            lastSeenSettingsUpdate = cfg.updatedAt;
-            if (cfg.duration) setDuration(cfg.duration);
-            if (cfg.power) setPower(cfg.power);
-            if (cfg.fontSize) setFontSize(cfg.fontSize);
-            if (cfg.wheelSize) setWheelSize(cfg.wheelSize);
-
-            // If location or year changed, reload wheel segments automatically!
-            if (cfg.activeLocation && (cfg.activeLocation !== currentLoc || cfg.activeYear !== currentYr)) {
-              currentLoc = cfg.activeLocation;
-              currentYr = cfg.activeYear || 2026;
-              setActiveLocation(currentLoc);
-              setActiveYear(currentYr);
-              loadWheelData(currentLoc, currentYr);
-            }
-          }
+        if (locationOrYearChanged && !reloadedFromState) {
+          loadWheelData(activeLocationRef.current, activeYearRef.current);
         }
       } catch (e) {
         console.error(e);
@@ -559,14 +580,46 @@ export default function StagePage() {
   };
 
   const handleLocationChange = async (newLoc: string) => {
+    activeLocationRef.current = newLoc;
     setActiveLocation(newLoc);
-    loadWheelData(newLoc, activeYear);
+    setLockedSpotlightName(null);
+    setCurrentWinner(null);
+    setPointingAttendee(null);
+    setIsModalOpen(false);
+    // Load immediately for instant UI responsiveness
+    loadWheelData(newLoc, activeYearRef.current, selectedPrizeRef.current.isGrand);
     try {
-      await fetch('/api/settings', {
+      const res = await fetch('/api/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ activeLocation: newLoc }),
       });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.settings?.updatedAt) {
+          lastSeenSettingsUpdateRef.current = data.settings.updatedAt;
+        }
+        const st = data?.stageState;
+        if (st) {
+          if (st.reloadGuestsCount !== undefined) {
+            lastSeenReloadGuestsRef.current = st.reloadGuestsCount;
+          }
+          if (st.allPrizesClaimed !== undefined) {
+            setAllPrizesClaimed(Boolean(st.allPrizesClaimed));
+          }
+          if (st.prizeName) {
+            const nextIsGrand = Boolean(st.isGrand);
+            setSelectedPrize({
+              id: st.grandPrizeId,
+              name: st.prizeName,
+              isGrand: nextIsGrand,
+              imagePath: st.prizeImagePath || null,
+            });
+            // Reload with authoritative isGrand mode for the newly selected location
+            loadWheelData(newLoc, activeYearRef.current, nextIsGrand);
+          }
+        }
+      }
     } catch (_) { }
   };
 
@@ -606,6 +659,7 @@ export default function StagePage() {
         onToggleManualSpin={setAllowManualSpin}
         onOpenPrizeSelector={() => setIsPrizeSelectorOpen(true)}
         currentPrizeName={selectedPrize.name}
+        participantCount={segments.length}
       />
 
       {/* Stage Header Banner (Hidden by default) */}

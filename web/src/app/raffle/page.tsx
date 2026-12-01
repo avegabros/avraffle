@@ -58,16 +58,28 @@ function RaffleViewContent() {
     isGrand: false,
     imagePath: null,
   });
+  const selectedPrizeRef = useRef(selectedPrize);
+  selectedPrizeRef.current = selectedPrize;
 
   const [activeLocation, setActiveLocation] = useState<string>(lockedLocation || 'ALL');
+  const activeLocationRef = useRef<string>(lockedLocation || 'ALL');
   const [activeYear, setActiveYear] = useState<number>(2026);
+  const activeYearRef = useRef<number>(2026);
+  const wheelFetchSeqRef = useRef<number>(0);
 
-  const loadWheelData = async (loc = activeLocation, yr = activeYear, isGrand?: boolean) => {
+  const loadWheelData = async (loc?: string, yr?: number, isGrand?: boolean) => {
+    const reqSeq = ++wheelFetchSeqRef.current;
     try {
-      const grandFlag = isGrand !== undefined ? isGrand : selectedPrize.isGrand;
-      const res = await fetch(`/api/wheel?location=${encodeURIComponent(loc)}&year=${encodeURIComponent(yr)}&isGrand=${grandFlag}`);
+      const targetLoc = loc ?? activeLocationRef.current;
+      const targetYr = yr ?? activeYearRef.current;
+      const grandFlag = isGrand !== undefined ? isGrand : selectedPrizeRef.current.isGrand;
+      const res = await fetch(
+        `/api/wheel?location=${encodeURIComponent(targetLoc)}&year=${encodeURIComponent(targetYr)}&isGrand=${grandFlag}`,
+        { cache: 'no-store' }
+      );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      if (reqSeq !== wheelFetchSeqRef.current) return;
       if (Array.isArray(data.segments)) {
         setSegments(data.segments);
 
@@ -120,18 +132,16 @@ function RaffleViewContent() {
 
   useEffect(() => {
     let isMounted = true;
-    let currentLoc = activeLocation;
-    let currentYr = activeYear;
 
     // 1. Initial settings fetch
-    fetch('/api/settings')
+    fetch('/api/settings', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         if (!isMounted) return;
         const loc = lockedLocation || data.activeLocation || 'ALL';
         const yr = data.activeYear || 2026;
-        currentLoc = loc;
-        currentYr = yr;
+        activeLocationRef.current = loc;
+        activeYearRef.current = yr;
         if (data.duration) setDuration(data.duration);
         if (data.power) setPower(data.power);
         if (data.fontSize) setFontSize(data.fontSize);
@@ -140,7 +150,7 @@ function RaffleViewContent() {
         loadWheelData(loc, yr);
       })
       .catch(() => {
-        if (isMounted) loadWheelData(currentLoc, currentYr);
+        if (isMounted) loadWheelData(activeLocationRef.current, activeYearRef.current);
       });
 
     // 2. Poll stage state (1200ms lightweight poll)
@@ -150,7 +160,7 @@ function RaffleViewContent() {
 
     const interval = setInterval(async () => {
       try {
-        const stateRes = await fetch('/api/wheel/state');
+        const stateRes = await fetch('/api/wheel/state', { cache: 'no-store' });
 
         if (!isMounted) return;
 
@@ -159,6 +169,28 @@ function RaffleViewContent() {
           const state = data.state;
           const cfg = data.settings;
 
+          // Sync settings FIRST so activeLocationRef / activeYearRef are updated before reloadGuestsCount runs
+          let locationOrYearChanged = false;
+          if (cfg && cfg.updatedAt && cfg.updatedAt > lastSeenSettingsUpdate) {
+            lastSeenSettingsUpdate = cfg.updatedAt;
+            if (cfg.duration) setDuration(cfg.duration);
+            if (cfg.power) setPower(cfg.power);
+            if (cfg.fontSize) setFontSize(cfg.fontSize);
+
+            if (
+              !lockedLocation &&
+              cfg.activeLocation &&
+              (cfg.activeLocation !== activeLocationRef.current || (cfg.activeYear || 2026) !== activeYearRef.current)
+            ) {
+              activeLocationRef.current = cfg.activeLocation;
+              activeYearRef.current = cfg.activeYear || 2026;
+              setActiveLocation(activeLocationRef.current);
+              setActiveYear(activeYearRef.current);
+              locationOrYearChanged = true;
+            }
+          }
+
+          let reloadedFromState = false;
           if (state) {
             // Check if stage is actively opened on the master projector
             setIsStageActive(Boolean(state.stageActive));
@@ -168,15 +200,19 @@ function RaffleViewContent() {
               lastSeenTrigger = state.spinTriggerCount ?? 0;
             }
 
-            // Reload segments if winner claimed, guests updated, or grand prize toggled
+            // Reload segments if winner claimed, location changed, guests updated, or grand prize toggled
             if (state.reloadGuestsCount && state.reloadGuestsCount > lastSeenReloadGuests) {
               lastSeenReloadGuests = state.reloadGuestsCount;
+              reloadedFromState = true;
               if (!state.winner && !isSpinningRef.current) {
                 setLockedSpotlightName(null);
                 setCurrentWinner(null);
                 setPointingAttendee(null);
               }
-              loadWheelData(currentLoc, currentYr, state.isGrand);
+              loadWheelData(activeLocationRef.current, activeYearRef.current, state.isGrand);
+            } else if (locationOrYearChanged) {
+              loadWheelData(activeLocationRef.current, activeYearRef.current, state.isGrand);
+              reloadedFromState = true;
             }
 
             // Sync allPrizesClaimed
@@ -258,20 +294,8 @@ function RaffleViewContent() {
             }
           }
 
-          // Sync settings bundled directly in /api/wheel/state
-          if (cfg && cfg.updatedAt && cfg.updatedAt > lastSeenSettingsUpdate) {
-            lastSeenSettingsUpdate = cfg.updatedAt;
-            if (cfg.duration) setDuration(cfg.duration);
-            if (cfg.power) setPower(cfg.power);
-            if (cfg.fontSize) setFontSize(cfg.fontSize);
-
-            if (!lockedLocation && cfg.activeLocation && (cfg.activeLocation !== currentLoc || cfg.activeYear !== currentYr)) {
-              currentLoc = cfg.activeLocation;
-              currentYr = cfg.activeYear || 2026;
-              setActiveLocation(currentLoc);
-              setActiveYear(currentYr);
-              loadWheelData(currentLoc, currentYr);
-            }
+          if (locationOrYearChanged && !reloadedFromState) {
+            loadWheelData(activeLocationRef.current, activeYearRef.current);
           }
         }
       } catch (_) { }

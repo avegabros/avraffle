@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { APP_VERSION } from '@/lib/version';
+import { getNextAvailablePrize } from '@/app/api/wheel/state/route';
 
 declare global {
   // eslint-disable-next-line no-var
@@ -70,14 +71,17 @@ async function ensureSettingsLoaded() {
 export async function GET() {
   await ensureSettingsLoaded();
 
-  return NextResponse.json({
-    ...globalThis.__raffleWheelSettings,
-    latestAppVersion: APP_VERSION.version,
-    latestBuildNumber: APP_VERSION.buildNumber,
-    latestAppTag: APP_VERSION.tag,
-    apkDownloadUrl: `https://github.com/avegabros/avraffle/releases/download/${APP_VERSION.tag}/app-release.apk`,
-    playStoreUrl: `https://play.google.com/store/apps/details?id=${APP_VERSION.package}`,
-  });
+  return NextResponse.json(
+    {
+      ...globalThis.__raffleWheelSettings,
+      latestAppVersion: APP_VERSION.version,
+      latestBuildNumber: APP_VERSION.buildNumber,
+      latestAppTag: APP_VERSION.tag,
+      apkDownloadUrl: `https://github.com/avegabros/avraffle/releases/download/${APP_VERSION.tag}/app-release.apk`,
+      playStoreUrl: `https://play.google.com/store/apps/details?id=${APP_VERSION.package}`,
+    },
+    { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -85,33 +89,51 @@ export async function POST(req: NextRequest) {
     await ensureSettingsLoaded();
     const body = await req.json();
     const current = globalThis.__raffleWheelSettings!;
+    let scopeChanged = false;
 
     if (body.duration !== undefined) current.duration = parseInt(body.duration, 10);
     if (body.power !== undefined) current.power = body.power;
     if (body.fontSize !== undefined) current.fontSize = parseInt(body.fontSize, 10);
     if (body.wheelSize !== undefined) current.wheelSize = parseInt(body.wheelSize, 10);
     if (body.activeLocation !== undefined) {
+      if (current.activeLocation !== body.activeLocation) scopeChanged = true;
       current.activeLocation = body.activeLocation;
-      if (globalThis.__raffleStageState) {
-        globalThis.__raffleStageState.location = body.activeLocation;
-        globalThis.__raffleStageState.reloadGuestsCount = (globalThis.__raffleStageState.reloadGuestsCount || 0) + 1;
-        globalThis.__raffleStageState.timestamp = Date.now();
-      }
     }
     if (body.activeYear !== undefined) {
-      current.activeYear = parseInt(body.activeYear, 10);
-      if (globalThis.__raffleStageState) {
-        globalThis.__raffleStageState.eventYear = current.activeYear;
-      }
+      const parsedYear = parseInt(body.activeYear, 10);
+      if (current.activeYear !== parsedYear) scopeChanged = true;
+      current.activeYear = parsedYear;
     }
     if (body.activeEventCode !== undefined) {
+      if (current.activeEventCode !== body.activeEventCode) scopeChanged = true;
       current.activeEventCode = body.activeEventCode;
-      if (globalThis.__raffleStageState) {
-        globalThis.__raffleStageState.eventCode = body.activeEventCode;
-      }
     }
     if (body.activeEventName !== undefined) current.activeEventName = body.activeEventName;
     current.updatedAt = Date.now();
+
+    if (globalThis.__raffleStageState && (scopeChanged || body.activeLocation !== undefined)) {
+      globalThis.__raffleStageState.location = current.activeLocation;
+      globalThis.__raffleStageState.eventYear = current.activeYear;
+      if (current.activeEventCode) {
+        globalThis.__raffleStageState.eventCode = current.activeEventCode;
+      }
+      // Refresh active prize for the new location/event scope so Draw & Participants match immediately
+      const nextPrize = await getNextAvailablePrize(
+        current.activeLocation,
+        current.activeYear,
+        current.activeEventCode
+      );
+      globalThis.__raffleStageState.prizeName = nextPrize.prizeName;
+      globalThis.__raffleStageState.prizeImagePath = nextPrize.prizeImagePath;
+      globalThis.__raffleStageState.isGrand = nextPrize.isGrand;
+      globalThis.__raffleStageState.grandPrizeId = nextPrize.grandPrizeId;
+      globalThis.__raffleStageState.allPrizesClaimed = nextPrize.allPrizesClaimed;
+      globalThis.__raffleStageState.winner = null;
+      globalThis.__raffleStageState.status = 'IDLE';
+      globalThis.__raffleStageState.reloadGuestsCount =
+        (globalThis.__raffleStageState.reloadGuestsCount || 0) + 1;
+      globalThis.__raffleStageState.timestamp = Date.now();
+    }
 
     // Persist asynchronously in background so response is sub-5ms instant
     const updates = [
@@ -135,7 +157,11 @@ export async function POST(req: NextRequest) {
       )
     ).catch(console.error);
 
-    return NextResponse.json({ success: true, settings: current });
+    return NextResponse.json({
+      success: true,
+      settings: current,
+      stageState: globalThis.__raffleStageState || null,
+    });
   } catch (error) {
     console.error('Settings update error:', error);
     return NextResponse.json({ error: 'Failed to update settings' }, { status: 500 });
