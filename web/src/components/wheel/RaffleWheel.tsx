@@ -59,8 +59,18 @@ export const RaffleWheel = forwardRef<RaffleWheelHandle, RaffleWheelProps>(({
   const currentAngleRef = useRef<number>(0);
   const [isSpinning, setIsSpinning] = useState(false);
   const tweenRef = useRef<gsap.core.Tween | null>(null);
+  const spinEndTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onSpinEndRef = useRef(onSpinEnd);
+  onSpinEndRef.current = onSpinEnd;
   const logoImageRef = useRef<HTMLImageElement | null>(null);
   const lastReportedIdxRef = useRef<number>(-1);
+
+  useEffect(() => {
+    return () => {
+      if (tweenRef.current) tweenRef.current.kill();
+      if (spinEndTimeoutRef.current) clearTimeout(spinEndTimeoutRef.current);
+    };
+  }, []);
 
   // Preload AV center logo
   useEffect(() => {
@@ -398,16 +408,24 @@ export const RaffleWheel = forwardRef<RaffleWheelHandle, RaffleWheelProps>(({
   useEffect(() => {
     renderOffscreenWheel();
     drawRotatedWheel(currentAngleRef.current);
-    // When segments update (e.g., winner claimed and removed from wheel),
-    // reset lastReportedIdxRef and re-evaluate pointing segment so the removed winner
-    // is not kept displayed under the wheel
-    lastReportedIdxRef.current = -1;
-    updatePointingSegment(currentAngleRef.current);
-  }, [renderOffscreenWheel, drawRotatedWheel, updatePointingSegment]);
+    // Do NOT re-evaluate updatePointingSegment when idle on segment changes (Issues #4 & #14):
+    // Removing a claimed winner shifts segment boundaries under the static pointer;
+    // updating pointingAttendee while idle would falsely switch the spotlight banner
+    // to a different employee's name. Pointing updates only occur during active spins.
+    if (segments.length === 0 && onPointingSegmentChange) {
+      lastReportedIdxRef.current = -1;
+      onPointingSegmentChange(null);
+    }
+  }, [renderOffscreenWheel, drawRotatedWheel, segments.length, onPointingSegmentChange]);
 
   // Spin Execution with GSAP
   const spinToWinner = useCallback((targetIndex?: number) => {
     if (isSpinning || segments.length === 0) return;
+
+    if (spinEndTimeoutRef.current) {
+      clearTimeout(spinEndTimeoutRef.current);
+      spinEndTimeoutRef.current = null;
+    }
 
     // Reset last reported index so fresh pointing updates are triggered immediately
     lastReportedIdxRef.current = -1;
@@ -419,9 +437,12 @@ export const RaffleWheel = forwardRef<RaffleWheelHandle, RaffleWheelProps>(({
     const numSegments = segments.length;
     const arc = (2 * Math.PI) / numSegments;
 
-    const winnerIdx = targetIndex !== undefined
+    const winnerIdx = targetIndex !== undefined && targetIndex >= 0 && targetIndex < numSegments
       ? targetIndex
       : Math.floor(Math.random() * numSegments);
+
+    // Snapshot the winning segment upfront so concurrent segment list updates cannot shift the winner
+    const winningSegment = segments[winnerIdx];
 
     const revolutions = power === 'low' ? 5 : power === 'medium' ? 10 : 16;
     const targetCenter = winnerIdx * arc + arc / 2;
@@ -463,34 +484,40 @@ export const RaffleWheel = forwardRef<RaffleWheelHandle, RaffleWheelProps>(({
         // Ensure the winning segment is firmly drawn and locked into pointing attendee before showing modal
         currentAngleRef.current = finalAngle;
         drawRotatedWheel(finalAngle);
-        if (onPointingSegmentChange && segments[winnerIdx]) {
+        if (onPointingSegmentChange && winningSegment) {
           lastReportedIdxRef.current = winnerIdx;
-          onPointingSegmentChange(segments[winnerIdx]);
+          onPointingSegmentChange(winningSegment);
         }
-        setIsSpinning(false);
-        onSpinStateChange?.(false);
         soundManager.playWinnerFanfare();
 
-        // Give audience a suspenseful pause (1.2s) to clearly see the pointer and name banner stopped on the winner before the modal pops up
-        setTimeout(() => {
-          if (onSpinEnd) {
-            onSpinEnd(segments[winnerIdx]);
+        // Give audience a suspenseful pause (1.2s) to clearly see the pointer and name banner stopped on the winner before the modal pops up.
+        // Keep isSpinning active during this brief reveal pause so background pollers cannot clear the banner or re-spin early.
+        spinEndTimeoutRef.current = setTimeout(() => {
+          spinEndTimeoutRef.current = null;
+          setIsSpinning(false);
+          onSpinStateChange?.(false);
+          if (onSpinEndRef.current && winningSegment) {
+            onSpinEndRef.current(winningSegment);
           }
         }, 1200);
       },
     });
-  }, [isSpinning, segments, duration, power, drawRotatedWheel, onSpinEnd, onSpinStateChange]);
+  }, [isSpinning, segments, duration, power, drawRotatedWheel, updatePointingSegment, onPointingSegmentChange, onSpinStateChange]);
 
   const resetWheel = useCallback(() => {
     if (tweenRef.current) tweenRef.current.kill();
+    if (spinEndTimeoutRef.current) {
+      clearTimeout(spinEndTimeoutRef.current);
+      spinEndTimeoutRef.current = null;
+    }
     soundManager.stopAllTicks();
     currentAngleRef.current = 0;
     lastReportedIdxRef.current = -1;
     setIsSpinning(false);
     onSpinStateChange?.(false);
     drawRotatedWheel(0);
-    updatePointingSegment(0);
-  }, [drawRotatedWheel, onSpinStateChange, updatePointingSegment]);
+    onPointingSegmentChange?.(null);
+  }, [drawRotatedWheel, onSpinStateChange, onPointingSegmentChange]);
 
   useImperativeHandle(ref, () => ({
     spinToWinner,

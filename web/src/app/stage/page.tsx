@@ -40,6 +40,15 @@ export default function StagePage() {
   const [isPrizeSelectorOpen, setIsPrizeSelectorOpen] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isSpinning, setIsSpinning] = useState(false);
+  const isSpinningRef = useRef(false);
+  useEffect(() => {
+    isSpinningRef.current = isSpinning;
+  }, [isSpinning]);
+  const lastSeenTriggerRef = useRef(-1);
+  const lastSeenReloadGuestsRef = useRef(0);
+  const ignoreNullWinnerUntilRef = useRef(0);
+  const ignoreWinnerUntilRef = useRef(0);
+  const isConfirmingRef = useRef(false);
   const [pointingAttendee, setPointingAttendee] = useState<WheelSegment | null>(null);
   const [lockedSpotlightName, setLockedSpotlightName] = useState<string | null>(null);
 
@@ -203,9 +212,7 @@ export default function StagePage() {
       .catch(console.error);
 
     // 3. Poll for remote spin triggers & live settings updates (500ms for master stage)
-    let lastSeenTrigger = -1;
     let lastSeenSettingsUpdate = 0;
-    let lastSeenReloadGuests = 0;
     let heartbeatTick = 0;
 
     const pollInterval = 500;
@@ -241,16 +248,19 @@ export default function StagePage() {
           }
           if (state) {
             // Initialize lastSeenTrigger on first poll so navigating to /stage doesn't fire stale past spins
-            if (lastSeenTrigger === -1) {
-              lastSeenTrigger = state.spinTriggerCount ?? 0;
+            if (lastSeenTriggerRef.current === -1) {
+              lastSeenTriggerRef.current = state.spinTriggerCount ?? 0;
             }
 
             // Reload wheel attendees when remote confirms a winner or prize type switches
-            if (state.reloadGuestsCount && state.reloadGuestsCount > lastSeenReloadGuests) {
-              lastSeenReloadGuests = state.reloadGuestsCount;
-              setLockedSpotlightName(null);
-              setCurrentWinner(null);
-              setPointingAttendee(null);
+            if (state.reloadGuestsCount && state.reloadGuestsCount > lastSeenReloadGuestsRef.current) {
+              lastSeenReloadGuestsRef.current = state.reloadGuestsCount;
+              // Only clear active spotlight/winner when there is no active announced winner
+              if (!state.winner && !isSpinningRef.current && Date.now() > ignoreNullWinnerUntilRef.current) {
+                setLockedSpotlightName(null);
+                setCurrentWinner(null);
+                setPointingAttendee(null);
+              }
               loadWheelData(currentLoc, currentYr, state.isGrand);
             }
 
@@ -272,6 +282,7 @@ export default function StagePage() {
                   // Issue #14: Reset spotlight banner and previous winner when selecting a new prize
                   setLockedSpotlightName(null);
                   setCurrentWinner(null);
+                  setPointingAttendee(null);
                   setIsModalOpen(false);
                   return {
                     id: state.grandPrizeId,
@@ -285,11 +296,12 @@ export default function StagePage() {
             }
 
             // Trigger remote spin
-            if (state.status === 'SPINNING' && state.spinTriggerCount > lastSeenTrigger) {
-              lastSeenTrigger = state.spinTriggerCount;
+            if (state.status === 'SPINNING' && state.spinTriggerCount > lastSeenTriggerRef.current) {
+              lastSeenTriggerRef.current = state.spinTriggerCount;
               setIsModalOpen(false);
               setCurrentWinner(null);
               setLockedSpotlightName(null);
+              setPointingAttendee(null);
               
               // If target winner segment ID is provided, find its index so all screens stop identically
               let targetIdx: number | undefined = undefined;
@@ -308,22 +320,27 @@ export default function StagePage() {
               wheelRef.current?.spinToWinner(targetIdx);
             }
 
-            // If remote triggered respin or closed modal, dismiss winner dialog immediately!
+            // If remote triggered respin, claim, or closed modal, dismiss winner dialog and clear spotlight cleanly
             if (state.winner === null) {
-              setIsModalOpen(false);
-              setCurrentWinner(null);
-              setLockedSpotlightName(null);
-            } else if (state.winner && !isSpinning) {
+              if (!isSpinningRef.current && Date.now() > ignoreNullWinnerUntilRef.current) {
+                setIsModalOpen(false);
+                setCurrentWinner(null);
+                setLockedSpotlightName(null);
+                setPointingAttendee(null);
+              }
+            } else if (state.winner && !isSpinningRef.current && Date.now() > ignoreWinnerUntilRef.current) {
               // Synchronize announced winner across all stage screens (master and secondary displays)
-              setCurrentWinner({
+              const syncedWinner = {
                 id: state.winner.id,
                 employeeId: state.winner.employeeId,
                 name: state.winner.name,
                 department: state.winner.department,
                 imagePath: state.winner.imagePath,
                 thumbPath: state.winner.thumbPath,
-              });
+              };
+              setCurrentWinner(syncedWinner);
               setLockedSpotlightName(state.winner.name);
+              setPointingAttendee(syncedWinner);
               setIsModalOpen(true);
             }
           }
@@ -377,11 +394,13 @@ export default function StagePage() {
 
   const handleSpinStart = async () => {
     if (!isMasterRef.current) return;
-    if (segments.length === 0 || isSpinning) return;
+    if (segments.length === 0 || isSpinningRef.current) return;
     // Pick winner index upfront so all viewer screens (/raffle) and the stage wheel stop on the exact same person
     const winnerIdx = Math.floor(Math.random() * segments.length);
     const targetWinner = segments[winnerIdx];
     setLockedSpotlightName(null);
+    setPointingAttendee(null);
+    isSpinningRef.current = true;
 
     // 1. Immediately spin local wheel to the selected winner and preload their mugshot during the 8s spin
     if (targetWinner) {
@@ -395,7 +414,7 @@ export default function StagePage() {
 
     // 2. Broadcast spin trigger to /api/wheel/state so /raffle viewers spin synchronously
     try {
-      await fetch('/api/wheel/state', {
+      const res = await fetch('/api/wheel/state', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -404,20 +423,29 @@ export default function StagePage() {
           prizeName: selectedPrize.name,
           prizeImagePath: selectedPrize.imagePath,
           isGrand: selectedPrize.isGrand,
-          grandPrizeId: selectedPrize.id,
+          grandPrizeId: selectedPrize.isGrand ? selectedPrize.id : null,
           targetWinnerId: targetWinner?.id,
           location: activeLocation,
           eventYear: activeYear,
         }),
       });
+      if (res.ok) {
+        const resData = await res.json();
+        if (resData?.state?.spinTriggerCount !== undefined) {
+          lastSeenTriggerRef.current = resData.state.spinTriggerCount;
+        }
+      }
     } catch (err) {
       console.error('Failed to broadcast spin:', err);
     }
   };
 
   const handleSpinEnd = async (winner: WheelSegment) => {
+    // Grace window so an in-flight poll cannot dismiss the modal before WINNER_ANNOUNCED completes
+    ignoreNullWinnerUntilRef.current = Date.now() + 2500;
     setCurrentWinner(winner);
     setLockedSpotlightName(winner.name);
+    setPointingAttendee(winner);
     setIsModalOpen(true);
 
     if (!isMasterRef.current) return;
@@ -443,37 +471,67 @@ export default function StagePage() {
   };
 
   const handleConfirmWinner = async () => {
-    if (!currentWinner) return;
+    if (!currentWinner || isConfirmingRef.current) return;
+    isConfirmingRef.current = true;
+    const winnerToConfirm = currentWinner;
+    const prizeToConfirm = selectedPrize;
+
+    // Prevent any in-flight poll from re-opening the modal while the claim is processed
+    ignoreWinnerUntilRef.current = Date.now() + 2500;
+    setIsModalOpen(false);
+    setCurrentWinner(null);
+    setLockedSpotlightName(null);
+    setPointingAttendee(null);
+
     try {
-      await fetch('/api/wheel/confirm', {
+      const confirmRes = await fetch('/api/wheel/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          guestId: currentWinner.id,
-          prizeName: selectedPrize.name,
-          grandPrizeId: selectedPrize.id,
+          guestId: winnerToConfirm.id,
+          prizeName: prizeToConfirm.name,
+          prizeId: prizeToConfirm.id,
+          grandPrizeId: prizeToConfirm.isGrand ? prizeToConfirm.id : null,
         }),
       });
-      // Also clear winner from shared stage state immediately so pollers don't re-trigger it
-      await fetch('/api/wheel/state', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'CONFIRM_CLAIMED' }),
-      });
-      setIsModalOpen(false);
-      setCurrentWinner(null);
-      setLockedSpotlightName(null);
-      setPointingAttendee(null);
-      loadWheelData();
+
+      let nextIsGrand = prizeToConfirm.isGrand;
+      if (confirmRes.ok) {
+        const confirmData = await confirmRes.json();
+        const st = confirmData?.stageState;
+        if (st) {
+          if (st.reloadGuestsCount !== undefined) {
+            lastSeenReloadGuestsRef.current = st.reloadGuestsCount;
+          }
+          nextIsGrand = Boolean(st.isGrand);
+          if (st.allPrizesClaimed !== undefined) {
+            setAllPrizesClaimed(Boolean(st.allPrizesClaimed));
+          }
+          if (st.prizeName) {
+            setSelectedPrize({
+              id: st.grandPrizeId,
+              name: st.prizeName,
+              isGrand: nextIsGrand,
+              imagePath: st.prizeImagePath || null,
+            });
+          }
+        }
+      }
+      loadWheelData(activeLocation, activeYear, nextIsGrand);
     } catch (err) {
       console.error('Failed to confirm winner:', err);
+    } finally {
+      isConfirmingRef.current = false;
     }
   };
 
   const handleRespin = async () => {
+    // Prevent any in-flight poll from re-opening the modal while RESPIN is processed
+    ignoreWinnerUntilRef.current = Date.now() + 2500;
     setIsModalOpen(false);
     setCurrentWinner(null);
     setLockedSpotlightName(null);
+    setPointingAttendee(null);
     try {
       await fetch('/api/wheel/state', {
         method: 'POST',
@@ -742,6 +800,10 @@ export default function StagePage() {
             isGrand: p.isGrand,
             imagePath: p.imagePath || null,
           });
+          setLockedSpotlightName(null);
+          setCurrentWinner(null);
+          setPointingAttendee(null);
+          setIsModalOpen(false);
           loadWheelData(activeLocation, activeYear, p.isGrand);
         }}
       />

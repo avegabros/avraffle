@@ -28,6 +28,11 @@ function RaffleViewContent() {
   const [currentWinner, setCurrentWinner] = useState<WheelSegment | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSpinning, setIsSpinning] = useState(false);
+  const isSpinningRef = useRef(false);
+  useEffect(() => {
+    isSpinningRef.current = isSpinning;
+  }, [isSpinning]);
+  const ignoreNullWinnerUntilRef = useRef(0);
   const [isMuted, setIsMuted] = useState(true); // Default muted on phones
   const [pointingAttendee, setPointingAttendee] = useState<WheelSegment | null>(null);
   const [lockedSpotlightName, setLockedSpotlightName] = useState<string | null>(null);
@@ -166,9 +171,11 @@ function RaffleViewContent() {
             // Reload segments if winner claimed, guests updated, or grand prize toggled
             if (state.reloadGuestsCount && state.reloadGuestsCount > lastSeenReloadGuests) {
               lastSeenReloadGuests = state.reloadGuestsCount;
-              setLockedSpotlightName(null);
-              setCurrentWinner(null);
-              setPointingAttendee(null);
+              if (!state.winner && !isSpinningRef.current) {
+                setLockedSpotlightName(null);
+                setCurrentWinner(null);
+                setPointingAttendee(null);
+              }
               loadWheelData(currentLoc, currentYr, state.isGrand);
             }
 
@@ -190,6 +197,7 @@ function RaffleViewContent() {
                   // Issue #14: Reset spotlight banner and previous winner when selecting a new prize
                   setLockedSpotlightName(null);
                   setCurrentWinner(null);
+                  setPointingAttendee(null);
                   setIsModalOpen(false);
                   return {
                     id: state.grandPrizeId,
@@ -208,6 +216,7 @@ function RaffleViewContent() {
               setIsModalOpen(false);
               setCurrentWinner(null);
               setLockedSpotlightName(null);
+              setPointingAttendee(null);
 
               let targetIdx: number | undefined = undefined;
               if (state.targetWinnerId) {
@@ -227,19 +236,24 @@ function RaffleViewContent() {
 
             // Sync winner modal (only if viewer is not actively spinning)
             if (state.winner === null) {
-              setIsModalOpen(false);
-              setCurrentWinner(null);
-              setLockedSpotlightName(null);
-            } else if (state.winner && !isSpinning) {
-              setCurrentWinner({
+              if (!isSpinningRef.current && Date.now() > ignoreNullWinnerUntilRef.current) {
+                setIsModalOpen(false);
+                setCurrentWinner(null);
+                setLockedSpotlightName(null);
+                setPointingAttendee(null);
+              }
+            } else if (state.winner && !isSpinningRef.current) {
+              const syncedWinner = {
                 id: state.winner.id,
                 employeeId: state.winner.employeeId,
                 name: state.winner.name,
                 department: state.winner.department,
                 imagePath: state.winner.imagePath,
                 thumbPath: state.winner.thumbPath,
-              });
+              };
+              setCurrentWinner(syncedWinner);
               setLockedSpotlightName(state.winner.name);
+              setPointingAttendee(syncedWinner);
               setIsModalOpen(true);
             }
           }
@@ -386,8 +400,10 @@ function RaffleViewContent() {
               ref={wheelRef}
               segments={segments}
               onSpinEnd={(winner) => {
+                ignoreNullWinnerUntilRef.current = Date.now() + 2500;
                 setCurrentWinner(winner);
                 setLockedSpotlightName(winner.name);
+                setPointingAttendee(winner);
                 setIsModalOpen(true);
               }}
               onSpinStateChange={setIsSpinning}

@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
       // All checked-in / registered participants return to the wheel,
       // including past regular prize winners! Only excluded if they already won a Grand Prize.
       guestWhere.isRegistered = true;
-      guestWhere.grandPrizeWon = null;
+      guestWhere.NOT = { grandPrizeWon: { is: { isGrandPrize: true } } };
     } else {
       // REGULAR PRIZE ELIGIBILITY:
       // Must be in wheel and not have won yet
@@ -79,6 +79,7 @@ export async function GET(req: NextRequest) {
 
     const guests = await prisma.guest.findMany({
       where: guestWhere,
+      orderBy: { id: 'asc' },
       select: {
         id: true,
         employeeId: true,

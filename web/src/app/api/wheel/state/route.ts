@@ -258,7 +258,7 @@ export async function POST(req: NextRequest) {
             // All checked-in / registered participants return to the wheel,
             // including past regular prize winners! Only excluded if they already won a Grand Prize.
             gWhere.isRegistered = true;
-            gWhere.grandPrizeWon = null;
+            gWhere.NOT = { grandPrizeWon: { is: { isGrandPrize: true } } };
           } else {
             // REGULAR PRIZE ELIGIBILITY:
             gWhere.inWheel = true;
