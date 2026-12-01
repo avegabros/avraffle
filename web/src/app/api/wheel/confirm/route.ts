@@ -12,22 +12,16 @@ export async function POST(req: NextRequest) {
 
     const now = new Date();
 
-    // 1. Mark guest as winner
-    const updatedGuest = await prisma.guest.update({
-      where: { id: guestId },
-      data: {
-        inWheel: false,
-        isWinner: true,
-        prizeWon: prizeName || 'Regular Prize',
-        winOn: now,
-      },
-    });
+    const guestRecord = await prisma.guest.findUnique({ where: { id: guestId } });
+    if (!guestRecord) {
+      return NextResponse.json({ error: 'Guest not found' }, { status: 404 });
+    }
 
-    const activeLoc = globalThis.__raffleWheelSettings?.activeLocation || updatedGuest.location || 'TAYUD';
-    const activeYr = globalThis.__raffleWheelSettings?.activeYear || updatedGuest.eventYear || 2026;
-    const activeEventCode = globalThis.__raffleWheelSettings?.activeEventCode || updatedGuest.eventCode;
+    const activeLoc = globalThis.__raffleWheelSettings?.activeLocation || guestRecord.location || 'TAYUD';
+    const activeYr = globalThis.__raffleWheelSettings?.activeYear || guestRecord.eventYear || 2026;
+    const activeEventCode = globalThis.__raffleWheelSettings?.activeEventCode || guestRecord.eventCode;
 
-    // 2. Decrement prize quantity or mark as won
+    // 1. Resolve matching prize first so guest.prizeWon always stores the exact canonical prize name
     const lookupPrizeId = prizeId || grandPrizeId;
     let matchedPrize = lookupPrizeId
       ? await prisma.prize.findUnique({ where: { id: Number(lookupPrizeId) } })
@@ -59,6 +53,18 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // 2. Mark guest as winner with canonical prize name
+    const updatedGuest = await prisma.guest.update({
+      where: { id: guestId },
+      data: {
+        inWheel: false,
+        isWinner: true,
+        prizeWon: matchedPrize?.name || prizeName || 'Regular Prize',
+        winOn: now,
+      },
+    });
+
+    // 3. Decrement prize quantity or mark as won
     if (matchedPrize) {
       const prizeUpdateData: any = {
         wonOn: now,

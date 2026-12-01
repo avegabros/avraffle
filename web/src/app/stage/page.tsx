@@ -546,7 +546,7 @@ export default function StagePage() {
           }
         }
       }
-      loadWheelData(activeLocation, activeYear, nextIsGrand);
+      loadWheelData(activeLocationRef.current, activeYearRef.current, nextIsGrand);
     } catch (err) {
       console.error('Failed to confirm winner:', err);
     } finally {

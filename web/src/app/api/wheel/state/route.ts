@@ -5,6 +5,7 @@ import {
   buildScopeWhere,
   buildRegularEligibleWhere,
   buildGrandEligibleWhere,
+  getEventGrandPrizeNames,
 } from '@/lib/wheel-scope';
 
 // In-memory stage state
@@ -260,8 +261,11 @@ export async function POST(req: NextRequest) {
           const isGrandDraw = Boolean(body.isGrand ?? currentState.isGrand);
 
           const scopeWhere = buildScopeWhere({ location: spinLoc, eventYear: spinYear, eventCode: spinCode });
+          const grandPrizeNames = isGrandDraw
+            ? await getEventGrandPrizeNames({ eventYear: spinYear, eventCode: spinCode })
+            : [];
           const gWhere = isGrandDraw
-            ? buildGrandEligibleWhere(scopeWhere)
+            ? buildGrandEligibleWhere(scopeWhere, grandPrizeNames)
             : buildRegularEligibleWhere(scopeWhere);
 
           const eligibleGuests = await prisma.guest.findMany({

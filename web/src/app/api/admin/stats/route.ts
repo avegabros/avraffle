@@ -6,6 +6,7 @@ import {
   buildRegularEligibleWhere,
   buildGrandEligibleWhere,
   buildGrandWinnersWhere,
+  getEventGrandPrizeNames,
 } from '@/lib/wheel-scope';
 
 export async function GET(req: Request) {
@@ -19,10 +20,11 @@ export async function GET(req: Request) {
 
     const guestWhere = buildScopeWhere({ location, eventYear, eventCode });
     const prizeWhere = buildScopeWhere({ location, eventYear, eventCode });
+    const grandPrizeNames = await getEventGrandPrizeNames({ eventYear, eventCode });
 
     const regularEligibleWhere = buildRegularEligibleWhere(guestWhere);
-    const grandEligibleWhere = buildGrandEligibleWhere(guestWhere);
-    const grandWinnersWhere = buildGrandWinnersWhere(guestWhere);
+    const grandEligibleWhere = buildGrandEligibleWhere(guestWhere, grandPrizeNames);
+    const grandWinnersWhere = buildGrandWinnersWhere(guestWhere, grandPrizeNames);
 
     const [
       totalGuests,

@@ -97,32 +97,78 @@ export function buildRegularEligibleWhere(scopeWhere: Record<string, unknown>): 
 }
 
 /**
- * Grand Prize eligibility (Issues #10 & #20):
- * Every checked-in (registered) participant returns to the wheel, including past
- * regular prize winners. Only excluded if they already won a Grand Prize.
+ * Fetch all Grand Prize names in the current event (across all locations) so that
+ * even for multi-quantity Grand Prizes (where Prize.wonByGuestId only stores the
+ * most recent winner) or re-stocked Grand Prizes, every past Grand Prize winner
+ * remains reliably excluded from subsequent Grand Prize draws (Issue #21).
  */
-export function buildGrandEligibleWhere(scopeWhere: Record<string, unknown>): Record<string, unknown> {
+export async function getEventGrandPrizeNames({
+  eventYear,
+  eventCode,
+}: Pick<RaffleScopeParams, 'eventYear' | 'eventCode'>): Promise<string[]> {
+  const prizeWhere: Record<string, unknown> = {
+    isGrandPrize: true,
+  };
+  if (eventCode) {
+    prizeWhere.OR = [
+      { eventCode },
+      { eventCode: null, ...(eventYear ? { eventYear } : {}) },
+    ];
+  } else if (eventYear) {
+    prizeWhere.eventYear = eventYear;
+  }
+
+  const grandPrizes = await prisma.prize.findMany({
+    where: prizeWhere,
+    select: { name: true },
+  });
+
+  return Array.from(new Set(grandPrizes.map((p) => p.name).filter(Boolean)));
+}
+
+function buildGrandWinnerCondition(grandPrizeNames: string[]): Record<string, unknown> {
+  const conditions: Record<string, unknown>[] = [
+    { grandPrizeWon: { is: { isGrandPrize: true } } },
+  ];
+  if (grandPrizeNames.length > 0) {
+    conditions.push({
+      isWinner: true,
+      prizeWon: { in: grandPrizeNames },
+    });
+  }
+  return conditions.length === 1 ? conditions[0] : { OR: conditions };
+}
+
+/**
+ * Grand Prize eligibility (Issues #10, #20 & #21):
+ * Every checked-in (registered) participant returns to the wheel, including past
+ * regular prize winners. Excluded if they have already won ANY Grand Prize
+ * (checked via both Prize.wonByGuestId relation and guest.prizeWon matching any
+ * Grand Prize name in the event).
+ */
+export function buildGrandEligibleWhere(
+  scopeWhere: Record<string, unknown>,
+  grandPrizeNames: string[] = []
+): Record<string, unknown> {
   return {
     ...scopeWhere,
     isRegistered: true,
-    NOT: {
-      grandPrizeWon: {
-        is: { isGrandPrize: true },
-      },
-    },
+    NOT: buildGrandWinnerCondition(grandPrizeNames),
   };
 }
 
 /**
  * Registered participants who have already won a Grand Prize in this scope.
  */
-export function buildGrandWinnersWhere(scopeWhere: Record<string, unknown>): Record<string, unknown> {
+export function buildGrandWinnersWhere(
+  scopeWhere: Record<string, unknown>,
+  grandPrizeNames: string[] = []
+): Record<string, unknown> {
+  const existingAnd = Array.isArray(scopeWhere.AND) ? scopeWhere.AND : [];
   return {
     ...scopeWhere,
     isRegistered: true,
-    grandPrizeWon: {
-      is: { isGrandPrize: true },
-    },
+    AND: [...existingAnd, buildGrandWinnerCondition(grandPrizeNames)],
   };
 }
 

@@ -5,6 +5,7 @@ import {
   buildScopeWhere,
   buildRegularEligibleWhere,
   buildGrandEligibleWhere,
+  getEventGrandPrizeNames,
 } from '@/lib/wheel-scope';
 
 export async function GET(req: NextRequest) {
@@ -29,8 +30,11 @@ export async function GET(req: NextRequest) {
       : Boolean(globalThis.__raffleStageState?.isGrand);
 
     const scopeWhere = buildScopeWhere({ location, eventYear, eventCode });
+    const grandPrizeNames = isGrandDraw
+      ? await getEventGrandPrizeNames({ eventYear, eventCode })
+      : [];
     const guestWhere = isGrandDraw
-      ? buildGrandEligibleWhere(scopeWhere)
+      ? buildGrandEligibleWhere(scopeWhere, grandPrizeNames)
       : buildRegularEligibleWhere(scopeWhere);
 
     const prizeWhere: Record<string, unknown> = {
